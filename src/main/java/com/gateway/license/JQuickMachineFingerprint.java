@@ -71,7 +71,7 @@ public final class JQuickMachineFingerprint {
                 if (v == null) v = UNAVAILABLE; else available++;
                 normalized.put(e.getKey(), v);
             }
-            if (available < minFactors) {
+            if (minFactors > 0 && available < minFactors) {
                 throw new JQuickLicenseEnforcementException(
                         "fingerprint factors insufficient: " + available + " < " + minFactors
                                 + " (facts=" + normalized + ")");

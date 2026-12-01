@@ -86,6 +86,8 @@ public final class JQuickIntegrityTransformer implements ClassFileTransformer {
 
     private boolean isProtected(String internalName) {
         String dot = internalName.replace('/', '.');
+        if (dot.startsWith("com.gateway.license.")) return false; // 不增强保护组件自身
+        if (dot.startsWith("java.") || dot.startsWith("javax.") || dot.startsWith("sun.")) return false;
         for (String p : protectedPackages) {
             if (!p.isEmpty() && dot.startsWith(p)) return true;
         }

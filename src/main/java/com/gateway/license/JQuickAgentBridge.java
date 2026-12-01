@@ -1,5 +1,8 @@
 package com.gateway.license;
 
+import java.lang.instrument.ClassFileTransformer;
+import java.lang.instrument.Instrumentation;
+import java.security.ProtectionDomain;
 import java.util.Map;
 
 /**
@@ -8,7 +11,16 @@ import java.util.Map;
  */
 public final class JQuickAgentBridge {
 
+    private static volatile Instrumentation instrumentation;
+
     private JQuickAgentBridge() {}
+
+    /**
+     * 绑定 javaagent 提供的 Instrumentation，SPI 插件路径下由内核注入
+     */
+    public static void attach(Instrumentation inst) {
+        instrumentation = inst;
+    }
 
     /**
      * 插件运行环境，屏蔽内核环境对象的差异。
@@ -79,22 +91,37 @@ public final class JQuickAgentBridge {
      */
     public static void registerTransformer(Object realEnv, JQuickIntegrityTransformer transformer) {
         JQuickProtectLogger.log("INFO", "register JQuickIntegrityTransformer via JQuickAgentBridge ", null);
+        if (instrumentation != null) {
+            instrumentation.addTransformer(transformer);
+        }
     }
 
     /**
      * 注册类加载黑名单，拦截常见反编译与调试工具。
      */
     public static void registerClassloadBlacklist(Object realEnv) {
-        String[] denyPrefixes = {
+        final String[] denyPrefixes = {
             "com.sun.tools.javap",        // javap
             "org.objectweb.asm.util.Textifier",
             "jd.gui", "org.jd.gui",       // JD-GUI
             "cfr.", "org.benf.cfr",       // CFR
             "org.jetbrains.java.decompiler" // FernFlower
         };
-        for (String p : denyPrefixes) {
-            JQuickProtectLogger.log("DEBUG", "blacklist classload prefix: " + p, null); // 实际拒绝由内核黑名单接口执行
-        }
+        if (instrumentation == null) return;
+        instrumentation.addTransformer(new ClassFileTransformer() {
+            @Override
+            public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
+                                    ProtectionDomain pd, byte[] classfileBuffer) {
+                if (className == null) return null;
+                String dot = className.replace('/', '.');
+                for (String p : denyPrefixes) {
+                    if (dot.startsWith(p)) {
+                        throw new JQuickLicenseEnforcementException("classload denied: " + dot);
+                    }
+                }
+                return null;
+            }
+        });
     }
 
     /**

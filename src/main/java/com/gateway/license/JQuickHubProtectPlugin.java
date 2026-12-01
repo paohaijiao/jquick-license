@@ -2,6 +2,7 @@ package com.gateway.license;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.security.PublicKey;
 
 /**
@@ -18,6 +19,13 @@ public final class JQuickHubProtectPlugin {
     private JQuickIntegrityTransformer transformer;
 
     /**
+     * 当前授权状态，供 javaagent 入口派生字节码密钥
+     */
+    public JQuickProtectionState state() {
+        return state;
+    }
+
+    /**
      * 等价于 JQuickPlugin.init(JQuickEnvironment env)
      */
     public void init(Object realEnv) {
@@ -30,14 +38,18 @@ public final class JQuickHubProtectPlugin {
         JQuickProtectLogger.info("JQuickHubProtectPlugin init, policy=" + opt.expirePolicy);
 
         if (opt.printFingerprint) { // 指纹模式：输出后返回，不做门禁
-            JQuickMachineFingerprint.Result fp = JQuickMachineFingerprint.collect(opt.minFactors, 2000L);
+            JQuickMachineFingerprint.Result fp = JQuickMachineFingerprint.collect(0, 2000L);
             System.out.println("=== machine fingerprint (send to license issuer) ===");
             System.out.println(JQuickMachineFingerprint.describe(fp));
             return;
         }
 
         try {
-            publicKey = JQuickLicenseCodec.loadPublicKey(PUBLIC_KEY_BASE64);
+            String keyBase64 = PUBLIC_KEY_BASE64;
+            if (keyBase64.isEmpty() && !opt.publicKeyPath.isEmpty()) {
+                keyBase64 = new String(Files.readAllBytes(Paths.get(opt.publicKeyPath)), "UTF-8").trim();
+            }
+            publicKey = JQuickLicenseCodec.loadPublicKey(keyBase64);
             File licFile = new File(opt.licensePath);
             if (!licFile.isFile()) {
                 throw new JQuickLicenseEnforcementException("license file not found: " + opt.licensePath);

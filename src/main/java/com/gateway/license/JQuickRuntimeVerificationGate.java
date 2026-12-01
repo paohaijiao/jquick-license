@@ -115,6 +115,7 @@ public final class JQuickRuntimeVerificationGate {
 
     private boolean isProtected(String className) {
         if (className == null) return false;
+        if (className.startsWith("com.gateway.license.")) return false; // 不校验保护组件自身
         for (String p : state.options().protectedPackages) {
             if (!p.isEmpty() && className.startsWith(p)) return true;
         }

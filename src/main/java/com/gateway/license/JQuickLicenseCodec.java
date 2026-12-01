@@ -73,6 +73,18 @@ public final class JQuickLicenseCodec {
         verifyAndDecode(raw, publicKey); // 复用完整校验；热路径开销可接受（节流后每分钟一次）
     }
 
+    /**
+     * 读取 License 文件中的签名 Base64，供字节码密钥派生使用
+     */
+    public static String readSignatureBase64(byte[] raw) throws Exception {
+        String text = new String(raw, UTF8).trim();
+        String[] lines = text.split("\\r?\\n");
+        if (lines.length < 3 || !MAGIC.equals(lines[0].trim())) {
+            throw new JQuickLicenseEnforcementException("license format invalid (magic mismatch)");
+        }
+        return lines[2].trim();
+    }
+
     // ---------- 序列化（签发工具与 agent 共用 canonical 规则） ----------
 
     /**

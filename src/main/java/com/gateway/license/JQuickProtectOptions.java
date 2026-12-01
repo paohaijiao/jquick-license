@@ -12,6 +12,7 @@ public final class JQuickProtectOptions {
     public enum ExpirePolicy { DENY, ALERT, DEGRADE }
 
     public String licensePath = "./license.lic";
+    public String publicKeyPath = "";
     public Integer graceHours;                 // null 表示沿用 license 内值
     public ExpirePolicy expirePolicy = ExpirePolicy.DENY;
     public boolean ntpEnabled = false;
@@ -38,6 +39,7 @@ public final class JQuickProtectOptions {
 
         JQuickProtectOptions o = new JQuickProtectOptions();
         o.licensePath        = str(kv, "license", o.licensePath);
+        o.publicKeyPath      = str(kv, "publicKey", o.publicKeyPath);
         o.graceHours         = intOrNull(kv, "graceHours");
         o.expirePolicy       = parsePolicy(str(kv, "expirePolicy", "DENY"));
         o.ntpEnabled         = bool(kv, "ntp", false);
