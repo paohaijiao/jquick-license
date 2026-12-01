@@ -141,7 +141,7 @@ Agent 启动验签通过后，在 `defineClass` 之前解密，明文只存在�
 ```bash
 java -cp target/jquick-license.jar \
   com.gateway.license.JQuickClassEncryptTool jar \
-  --in ../jquick-hub/jquick-hub-server/target/jquick-hub-server-1.2.0-shaded.jar \
+  --in ../jquick-hub/jquick-hub-server/target/tcp-gateway.jar \
   --out /opt/jquick/jquick-hub-server-enc.jar \
   --license /etc/jquick/license.lic \
   --include com.gateway
@@ -214,13 +214,13 @@ java -cp target/jquick-license.jar \
 
 ```bat
 cd /d D:\idea\jquick-hub\jquick-hub-server
-build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.2.0-enc
+build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.3.0-enc
 ```
 
 ARM64：
 
 ```bat
-build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.2.0-arm64-enc linux/arm64
+build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.3.0-arm64-enc linux/arm64
 ```
 
 旧版第三个参数为指纹的调用方式仍然可用，该参数会被忽略。脚本把 agent jar、License、公钥临时放进 `jquick-hub-server/.license-build/`，构建结束后删除；该目录已加入 `.gitignore`。agent jar 默认取 `../../jquick-license/target/jquick-license.jar`，可用环境变量 `JQUICK_LICENSE_JAR` 覆盖。构建需要 Docker daemon 正在运行。
@@ -237,7 +237,7 @@ docker run -d --name jquick-hub-enc \
   -v jquick-activation:/etc/jquick \
   -v C:/secure/license.lic:/etc/jquick/license.lic:ro \
   -e JQUICK_LISTEN_PORT=18080 \
-  jquick-hub:1.2.0-enc
+  jquick-hub:1.3.0-enc
 ```
 
 未挂载 License 会因验签失败拒绝启动；换机器或改 MAC 会因激活指纹不匹配而中止。要让容器 MAC 固定，可使用固定 bridge 网络并指定 `--mac-address`；`network_mode: host` 时绑定的是宿主机 MAC。其他 jquick-hub 环境变量和 yaml 挂载方式与原镜像一致。
