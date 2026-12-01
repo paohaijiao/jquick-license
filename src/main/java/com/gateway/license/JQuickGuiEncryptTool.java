@@ -33,7 +33,7 @@ public final class JQuickGuiEncryptTool {
         Path bundle = Paths.get(require(opt, "bundle"));
         Path license = Paths.get(require(opt, "license"));
         Path agentJar = Paths.get(require(opt, "agentJar"));
-        String fingerprint = require(opt, "fingerprint");
+        String fingerprint = opt.get("fingerprint");            // 不传则首次运行绑定
         String publicKeyPath = require(opt, "publicKey");
         String packages = require(opt, "packages");
         String appJarName = opt.containsKey("appJar") ? opt.get("appJar") : "jquick-hub-gui.jar";
@@ -61,21 +61,27 @@ public final class JQuickGuiEncryptTool {
                 ? appJarName.substring(0, appJarName.length() - 4) + ".cfg" : appJarName + ".cfg";
         Path cfg = appDir.resolve(cfgName);
         String agentPath = opt.containsKey("agentPath") ? opt.get("agentPath") : "$APPDIR\\jquick-license.jar";
+        String activationFile = opt.containsKey("activationFile") ? opt.get("activationFile") : "./activation.dat";
+        String fingerprintSource = opt.containsKey("fingerprintSource") ? opt.get("fingerprintSource") : "full";
         patchCfg(cfg, agentPath, license.toAbsolutePath().toString(), publicKeyPath,
-                minFactors, packages);
+                minFactors, packages, activationFile, fingerprintSource);
 
+        System.out.println("[jquick-license] cipher format: "
+                + (fingerprint == null || fingerprint.isEmpty() ? "V2 (bind at first run)" : "V1 (fingerprint bound)"));
         System.out.println("[jquick-license] GUI bundle encrypted: " + bundle.toAbsolutePath());
         System.out.println("[jquick-license] plain jar backup: " + backup.toAbsolutePath());
         System.out.println("[jquick-license] repackage the SFX exe from this bundle before distribution");
     }
 
     private static void patchCfg(Path cfg, String agentPath, String licensePath, String publicKeyPath,
-                                 int minFactors, String packages) throws Exception {
+                                 int minFactors, String packages, String activationFile,
+                                 String fingerprintSource) throws Exception {
         List<String> lines = new ArrayList<String>();
         for (String line : Files.readAllLines(cfg, StandardCharsets.UTF_8)) lines.add(line);
 
         String agentLine = "-javaagent:" + agentPath + "=license=" + licensePath
-                + ",publicKey=" + publicKeyPath + ",minFactors=" + minFactors;
+                + ",publicKey=" + publicKeyPath + ",minFactors=" + minFactors
+                + ",activationFile=" + activationFile + ",fingerprintSource=" + fingerprintSource;
         String propLine = "-Djquick.protect.protectedPackages=" + packages;
 
         List<String> out = new ArrayList<String>();

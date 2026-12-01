@@ -63,8 +63,20 @@ public final class JQuickHubProtectPlugin {
                 throw new JQuickLicenseEnforcementException("license time check failed: " + td.reason);
             }
 
-            JQuickMachineFingerprint.Result fp = JQuickMachineFingerprint.collect(opt.minFactors, 2000L);
-            if (!lic.fingerprintMatches(fp.fingerprint)) {
+            JQuickMachineFingerprint.Result fp = collectFingerprint(opt);
+            if (lic.isPendingActivation()) {
+                String signature = JQuickLicenseCodec.readSignatureBase64(raw);
+                String activated = JQuickActivationStore.read(opt.activationFile, lic.licenseId, signature);
+                if (activated == null) {
+                    JQuickActivationStore.write(opt.activationFile, lic.licenseId, fp.fingerprint, signature); // 首次运行绑定
+                    JQuickProtectLogger.info("first activation bound: " + fp.fingerprint);
+                } else if (!JQuickMachineFingerprint.constantTimeEquals(activated, fp.fingerprint)) {
+                    throw new JQuickLicenseEnforcementException(
+                            "activated machine mismatch: bound=" + activated + " actual=" + fp.fingerprint);
+                } else {
+                    JQuickProtectLogger.info("activation reused: " + activated);
+                }
+            } else if (!lic.fingerprintMatches(fp.fingerprint)) {
                 throw new JQuickLicenseEnforcementException(
                         "machine fingerprint mismatch: license=" + lic.machineFingerprint
                                 + " actual=" + fp.fingerprint);
@@ -81,6 +93,16 @@ public final class JQuickHubProtectPlugin {
             JQuickProtectLogger.error("protect init internal error (fail-safe)", t); // 内部异常不外溢
             enforceStartup(new JQuickLicenseEnforcementException("internal error: " + t.getClass().getSimpleName()), opt);
         }
+    }
+
+    /**
+     * 按配置采集完整指纹或仅 MAC 指纹
+     */
+    private static JQuickMachineFingerprint.Result collectFingerprint(JQuickProtectOptions opt) {
+        if ("mac".equals(opt.fingerprintSource)) {
+            return JQuickMachineFingerprint.collectMacOnly(2000L);
+        }
+        return JQuickMachineFingerprint.collect(opt.minFactors, 2000L);
     }
 
     /**

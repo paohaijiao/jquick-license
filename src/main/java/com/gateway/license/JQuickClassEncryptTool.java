@@ -41,7 +41,7 @@ public final class JQuickClassEncryptTool {
         String command = args[0];
         Map<String, String> opt = parseOptions(args, 1);
         String licensePath = require(opt, "license");
-        String fingerprint = require(opt, "fingerprint");
+        String fingerprint = opt.get("fingerprint");           // 不传则生成 V2 密文，构建期无需指纹
         String signature = JQuickLicenseCodec.readSignatureBase64(
                 Files.readAllBytes(Paths.get(licensePath)));
         String[] includes = csv(opt.get("include"));
@@ -61,6 +61,8 @@ public final class JQuickClassEncryptTool {
             throw new IllegalArgumentException("unknown command: " + command);
         }
         System.out.println("[jquick-license] encrypted classes: " + encrypted);
+        System.out.println("[jquick-license] cipher format: "
+                + (fingerprint == null || fingerprint.isEmpty() ? "V2 (no fingerprint)" : "V1 (fingerprint bound)"));
         System.out.println("[jquick-license] output: " + out);
     }
 
@@ -184,8 +186,9 @@ public final class JQuickClassEncryptTool {
     private static void usage() {
         System.out.println("Usage:");
         System.out.println("  jar --in <app.jar> --out <app-enc.jar> --license <license.lic>"
-                + " --fingerprint <fp> --include <pkg.prefix[,pkg2]> [--exclude <pkg.prefix>]");
+                + " [--fingerprint <fp>] --include <pkg.prefix[,pkg2]> [--exclude <pkg.prefix>]");
         System.out.println("  dir --in <classes> --out <classes-enc> --license <license.lic>"
-                + " --fingerprint <fp> --include <pkg.prefix[,pkg2]> [--exclude <pkg.prefix>]");
+                + " [--fingerprint <fp>] --include <pkg.prefix[,pkg2]> [--exclude <pkg.prefix>]");
+        System.out.println("  omit --fingerprint to use V2 cipher, which binds machine at first runtime");
     }
 }

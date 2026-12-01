@@ -5,7 +5,7 @@
 - **独立 javaagent**：jar 自带 `Premain-Class` / `Agent-Class`，完成 License 验签、服务器指纹校验、时钟校验、class 字节码解密与方法级校验。
 - **jquick-agent SPI 插件**：通过 `META-INF/services` 注册，由 jquick-agent 内核加载。内核 API 调用集中在 `JQuickAgentBridge`，适配不同内核版本时只改该类。
 
-业务代码无需改动。发布出去的 class 是密文，没有匹配的 License 和机器指纹就无法解密执行。
+业务代码无需改动。发布出去的 class 是密文，必须配合匹配的 License 与机器绑定才能解密执行；绑定既可以在签发时写死，也可以在首次运行时自动完成。
 
 ## 环境要求
 
@@ -92,7 +92,7 @@ java -cp target/jquick-license.jar \
 
 | 参数 | 说明 |
 | --- | --- |
-| `--fingerprint` | 目标服务器指纹 |
+| `--fingerprint` | 目标机器指纹；传 `*` 表示待激活，首次运行时绑定 |
 | `--fingerprint-alts` | 备选指纹，逗号分隔，用于硬件更换或云迁移 |
 | `--not-before` / `--not-after` | 生效与到期时间，ISO-8601 UTC |
 | `--grace-hours` | 到期后的宽限小时数 |
@@ -119,14 +119,19 @@ license=/etc/jquick/license.lic,publicKey=/etc/jquick/public.key,minFactors=2 \
 `JQuickClassEncryptTool` 在构建期把指定包的 `.class` 替换为 AES-256-GCM 密文：
 
 ```
-JQCLS001(8) + nonce(16) + iv(12) + ciphertext + tag(16)
+JQCLS002(8) + nonce(16) + iv(12) + ciphertext + tag(16)
 ```
 
-密钥由 `SHA256(License 签名 | 机器指纹 | 文件头 nonce)` 派生。Agent 启动验签通过后，在 `defineClass` 之前解密，明文只存在于 JVM 内存。
+V2 密钥由 `SHA256(License 签名 | 文件头 nonce)` 派生，构建期不需要目标机器指纹。机器绑定推迟到首次运行：License 中 `machineFingerprint=*` 表示待激活，Agent 首次启动采集指纹写入激活文件，后续启动复用并校验。
+
+旧格式 `JQCLS001` 密钥为 `SHA256(License 签名 | 机器指纹 | nonce)`，保留兼容已加密的发布包；不传 `--fingerprint` 即生成 V2 密文。
+
+Agent 启动验签通过后，在 `defineClass` 之前解密，明文只存在于 JVM 内存。
 
 - 没有 License：验签失败，启动被拒绝；
-- 换机器：指纹不同，密钥不同，GCM tag 校验失败；
+- 复制到另一台机器：激活文件中的指纹与当前机器不符，启动被拒绝；
 - 改 License 字段：签名失效；
+- 篡改激活文件：HMAC 校验失败；
 - 直接反编译发布包：只能看到密文，jd-gui / CFR 无法解析。
 
 每个 class 使用独立随机 IV。私钥不进入 agent 包，签发工具读取的只是 License 里可公开的签名值。
@@ -139,9 +144,10 @@ java -cp target/jquick-license.jar \
   --in ../jquick-hub/jquick-hub-server/target/jquick-hub-server-1.2.0-shaded.jar \
   --out /opt/jquick/jquick-hub-server-enc.jar \
   --license /etc/jquick/license.lic \
-  --fingerprint 8f3c1a... \
   --include com.gateway
 ```
+
+不传 `--fingerprint` 即使用 V2 密文，构建机无需知道目标机器。若需要旧格式的指纹绑定，可显式加 `--fingerprint 8f3c1a...`。
 
 `--include` 指定要加密的包前缀，逗号分隔多个；`--exclude` 可排除子包。加密后的 jar 结构不变，可直接替换原 fat jar。
 
@@ -167,10 +173,12 @@ java -cp target/jquick-license.jar \
   --publicKey /etc/jquick/public.key \
   --agentJar target/jquick-license.jar \
   --agentPath "C:/jquick/jquick-license.jar" \
-  --fingerprint 8f3c1a... \
   --packages com.gateway \
-  --minFactors 2
+  --minFactors 2 \
+  --activationFile "C:/ProgramData/jquick/activation.dat"
 ```
+
+`--fingerprint` 可省略，省略后首次运行绑定目标机器；`--activationFile` 指定绑定文件位置，必须是客户机可写目录。
 
 工具会：
 
@@ -182,6 +190,67 @@ java -cp target/jquick-license.jar \
 `javapackager` 的 `JVMOptions` 不展开 `$APPDIR`，所以 `--agentPath` 必须写目标机上的绝对路径，并把 agent jar、License、公钥放到该路径对应的位置。另一种做法是由 `install.bat` 设置 `JAVA_TOOL_OPTIONS`，JVM 会自动读取其中的 `-javaagent` 参数，避免写死路径。
 
 处理完 bundle 后，按 `build-exe.bat` 的第 3、4 步重新用 7-Zip 压成单文件 exe 即可分发。
+
+### 制作 Docker 加密镜像
+
+`jquick-hub-server/Dockerfile.encrypted` 分三阶段：Maven 构建 fat jar → `jquick-license` 加密 → 运行镜像只保留加密 jar、agent 和公钥。构建期不需要指纹，License 不进入镜像，运行时挂载，机器绑定在首次启动时完成。
+
+**1. 签发待激活 License**
+
+把 `--fingerprint` 设为 `*`，表示机器绑定推迟到首次运行：
+
+```bash
+java -cp target/jquick-license.jar \
+  com.gateway.license.JQuickLicenseTool issue \
+  --private /secure/keys/private.der \
+  --subject jquick-hub-enc --fingerprint PENDING_ACTIVATION \
+  --not-after 2027-12-01T00:00:00Z \
+  --out license.lic
+```
+
+也可传 `--fingerprint '*'`，但在 shell 中需要加引号，避免被展开成当前目录文件名。构建阶段和运行时必须使用同一个 `license.lic`（签名必须一致），否则 V2 密文无法解密。
+
+**2. 构建镜像**
+
+```bat
+cd /d D:\idea\jquick-hub\jquick-hub-server
+build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.2.0-enc
+```
+
+ARM64：
+
+```bat
+build-encrypted-image.bat C:\secure\license.lic C:\secure\public.key jquick-hub:1.2.0-arm64-enc linux/arm64
+```
+
+旧版第三个参数为指纹的调用方式仍然可用，该参数会被忽略。脚本把 agent jar、License、公钥临时放进 `jquick-hub-server/.license-build/`，构建结束后删除；该目录已加入 `.gitignore`。agent jar 默认取 `../../jquick-license/target/jquick-license.jar`，可用环境变量 `JQUICK_LICENSE_JAR` 覆盖。构建需要 Docker daemon 正在运行。
+
+**3. 首次启动绑定 MAC**
+
+镜像 ENTRYPOINT 已配置 `fingerprintSource=mac,activationFile=/etc/jquick/activation.dat`。容器第一次启动时采集 MAC，写入激活文件；之后启动读取该文件并比对指纹，不一致则按 `DENY` 策略拒绝启动。
+
+激活文件必须挂载到持久化卷，否则容器重建后会重新绑定，失去防复制意义：
+
+```bash
+docker run -d --name jquick-hub-enc \
+  -p 18080:18080 \
+  -v jquick-activation:/etc/jquick \
+  -v C:/secure/license.lic:/etc/jquick/license.lic:ro \
+  -e JQUICK_LISTEN_PORT=18080 \
+  jquick-hub:1.2.0-enc
+```
+
+未挂载 License 会因验签失败拒绝启动；换机器或改 MAC 会因激活指纹不匹配而中止。要让容器 MAC 固定，可使用固定 bridge 网络并指定 `--mac-address`；`network_mode: host` 时绑定的是宿主机 MAC。其他 jquick-hub 环境变量和 yaml 挂载方式与原镜像一致。
+
+**4. 重新绑定**
+
+机器硬件更换或容器 MAC 变化后，删除激活卷中的 `activation.dat` 即可重新绑定：
+
+```bash
+docker run --rm -v jquick-activation:/etc/jquick alpine rm -f /etc/jquick/activation.dat
+```
+
+重新绑定意味着原激活记录作废，生产环境应由运维确认后执行。
 
 ### 验证
 
@@ -213,6 +282,8 @@ java -javaagent:target/jquick-license.jar=license=license.lic,publicKey=keys/pub
 | `checkIntervalSeconds` | `60` | 运行期完整校验的时间间隔 |
 | `maxConcurrency` | 沿用 License | 覆盖最大并发数，与 License 中的值取较小者 |
 | `printFingerprint` | `false` | 只输出指纹，不启用授权校验 |
+| `activationFile` | `./activation.dat` | 首次运行绑定结果，需放在可写且持久化的位置 |
+| `fingerprintSource` | `full` | `full` 采集全部因子，`mac` 只按 MAC 绑定 |
 | `logFile` | `~/.jquick-hub/protect.log` | 日志文件路径 |
 
 `protectedPackages` 决定哪些类被织入校验钩子。组件自身的 `com.gateway.license` 包会被自动排除，避免递归增强。

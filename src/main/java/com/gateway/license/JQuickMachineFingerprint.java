@@ -89,6 +89,19 @@ public final class JQuickMachineFingerprint {
     }
 
     /**
+     * 仅采集 MAC 生成指纹，适用于容器首次绑定场景
+     */
+    public static Result collectMacOnly(long commandTimeoutMs) {
+        String v = normalize(normalizedMacs());
+        if (v == null) {
+            throw new JQuickLicenseEnforcementException("MAC address unavailable; cannot bind by MAC");
+        }
+        Map<String, String> factors = new TreeMap<String, String>();
+        factors.put("mac", v);
+        return new Result(sha256Hex("mac=" + v), factors, 1);
+    }
+
+    /**
      * 仅用于调试/签发采集：打印各因子与指纹
      */
     public static String describe(Result r) {

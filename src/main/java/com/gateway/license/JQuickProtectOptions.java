@@ -2,6 +2,7 @@ package com.gateway.license;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -23,6 +24,8 @@ public final class JQuickProtectOptions {
     public long checkIntervalSeconds = 60L;
     public Integer maxConcurrency;             // null 表示沿用 license 内值
     public boolean printFingerprint = false;
+    public String activationFile = "./activation.dat";     // 首次运行绑定结果，需持久化挂载
+    public String fingerprintSource = "full";              // full | mac
     public String logFile = System.getProperty("user.home") + "/.jquick-hub/protect.log";
 
     private JQuickProtectOptions() {}
@@ -50,6 +53,8 @@ public final class JQuickProtectOptions {
         o.checkIntervalSeconds = longOf(kv, "checkIntervalSeconds", o.checkIntervalSeconds);
         o.maxConcurrency     = intOrNull(kv, "maxConcurrency");
         o.printFingerprint   = bool(kv, "printFingerprint", false);
+        o.activationFile     = str(kv, "activationFile", o.activationFile);
+        o.fingerprintSource  = str(kv, "fingerprintSource", o.fingerprintSource).toLowerCase(Locale.ROOT);
         o.logFile            = str(kv, "logFile", o.logFile);
         return o;
     }
